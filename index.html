@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Positionnement : qui achète, qui vend</title>
+<style>
+.viz-root{
+  color-scheme:light;
+  --bg:#f5f6f8; --surface-1:#ffffff; --line:#e3e5ea; --grid:#eceef2;
+  --text-primary:#191919; --text-secondary:#666666; --accent:#1757ac;
+  --long:#257de0; --short:#ec4647; --mid:#efefef;
+  --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --s5:#ee7fac;
+  --warn-bg:#fff6e0; --warn-ink:#6b4a00; --err-bg:#fdeaea; --err-ink:#8a1c1c; --ok-ink:#006c10;
+}
+:root[data-theme="dark"] .viz-root{
+  color-scheme:dark;
+  --bg:#111111; --surface-1:#191919; --line:#2c2c2c; --grid:#262626;
+  --text-primary:#efefef; --text-secondary:#9c9c9c; --accent:#84b9f3;
+  --long:#338ced; --short:#eb6263; --mid:#383838;
+  --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s5:#e24d8b;
+  --warn-bg:#3a2e10; --warn-ink:#f5d58a; --err-bg:#3a1616; --err-ink:#f3b0b0; --ok-ink:#5fd06f;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.viz-root{background:var(--bg);color:var(--text-primary);min-height:100vh;padding:16px 16px 60px}
+.wrap{max-width:1080px;margin:0 auto}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px;justify-content:space-between;margin-bottom:12px}
+h1{font-size:22px;margin:0}
+h2{font-size:18px;margin:0 0 4px}
+.sub{color:var(--text-secondary);font-size:13px}
+.card{background:var(--surface-1);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+.controls{position:sticky;top:0;z-index:5;background:var(--bg);padding:8px 0;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.seg{display:inline-flex;flex-wrap:wrap;gap:4px}
+.seg button,.btn{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--surface-1);color:var(--text-primary);border-radius:8px;padding:6px 10px;cursor:pointer;min-height:36px}
+.seg button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+:root[data-theme="dark"] .seg button[aria-pressed="true"]{color:#111}
+.lbl{font-size:12px;color:var(--text-secondary);margin-right:2px}
+.headline{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center;margin:8px 0 12px}
+.big{font-size:34px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.big small{font-size:14px;font-weight:500;color:var(--text-secondary)}
+.split{display:flex;height:22px;border-radius:4px;overflow:hidden;gap:2px;background:var(--surface-1);min-width:220px;flex:1}
+.split span{display:block;height:100%}
+.split .l{background:var(--long)} .split .s{background:var(--short)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--text-secondary);margin:6px 0}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.chart{position:relative;width:100%}
+.chart svg{display:block;width:100%;height:auto;overflow:visible}
+.chart text{fill:var(--text-secondary);font-size:11px;font-family:inherit}
+.tip{position:absolute;pointer-events:none;background:var(--surface-1);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.15);white-space:nowrap;display:none;z-index:3}
+.tip b{font-variant-numeric:tabular-nums}
+.cats{display:grid;gap:10px;margin-top:8px}
+.cat{display:grid;grid-template-columns:minmax(150px,220px) 1fr 170px;gap:10px;align-items:center}
+.cat .n{font-size:14px}
+.cat .n small{display:block;color:var(--text-secondary);font-size:12px}
+.cat .v{font-variant-numeric:tabular-nums;font-size:13px;text-align:right}
+.chg-up{color:var(--long)} .chg-down{color:var(--short)}
+.rang{display:block;color:var(--text-secondary);font-size:12px}
+.rang.ext{color:var(--text-primary);font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-size:12px;color:var(--text-secondary);font-weight:600}
+tr.sel td{background:color-mix(in srgb,var(--accent) 10%,transparent)}
+tbody tr{cursor:pointer}
+.mini{display:inline-flex;width:70px;height:8px;border-radius:2px;overflow:hidden;gap:1px;vertical-align:middle;margin-left:6px}
+.mini span{display:block;height:100%}
+.note{border-radius:8px;padding:10px 12px;font-size:13px;margin:8px 0}
+.note.warn{background:var(--warn-bg);color:var(--warn-ink)}
+.note.err{background:var(--err-bg);color:var(--err-ink)}
+.sources{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;font-size:13px}
+.sources div{border:1px solid var(--line);border-radius:8px;padding:8px}
+.ok{color:var(--ok-ink)} .ko{color:var(--err-ink)}
+details summary{cursor:pointer;font-weight:600}
+details p,details li{font-size:14px}
+.scroll{overflow-x:auto}
+.empty{color:var(--text-secondary);font-size:14px;padding:30px 0;text-align:center}
+@media (max-width:640px){
+  .controls{position:static}
+  .cat{grid-template-columns:1fr;gap:4px}
+  .cat .v{text-align:left}
+  .big{font-size:28px}
+}
+</style>
+</head>
+<body>
+<div class="viz-root">
+<div class="wrap">
+<header>
+  <div>
+    <h1>Qui achète, qui vend ?</h1>
+    <div class="sub" id="maj">Chargement des données…</div>
+  </div>
+  <button class="btn" id="theme" type="button">Mode nuit</button>
+</header>
+
+<div class="controls" role="group" aria-label="Réglages">
+  <div><span class="lbl">Paire</span> <span class="seg" id="seg-paire"></span></div>
+  <div><span class="lbl">Unité de temps</span> <span class="seg" id="seg-tf"></span></div>
+  <div><span class="lbl">Période</span> <span class="seg" id="seg-per"></span></div>
+</div>
+
+<div id="alerte"></div>
+
+<section class="card" aria-labelledby="t-retail">
+  <h2 id="t-retail">Les particuliers : moyenne des courtiers</h2>
+  <div class="sub" id="retail-sub"></div>
+  <div class="headline" id="retail-head"></div>
+  <div class="legend"><span><i style="background:var(--long)"></i>% d'acheteurs (long), moyenne des courtiers</span><span><i style="background:color-mix(in srgb,var(--long) 25%,transparent)"></i>bande : du courtier le plus vendeur au plus acheteur (à partir de 3 courtiers)</span><span><i style="background:var(--mid);border:1px solid var(--line)"></i>ligne des 50 % : autant d'acheteurs que de vendeurs</span></div>
+  <div class="chart" id="chart-retail"></div>
+  <div class="sub" id="retail-foot"></div>
+</section>
+
+<section class="card" aria-labelledby="t-pros">
+  <h2 id="t-pros">Les professionnels : rapport CFTC (une donnée par semaine)</h2>
+  <div class="sub" id="pros-sub"></div>
+  <div class="cats" id="pros-cats"></div>
+  <h2 style="margin-top:18px;font-size:16px">Évolution du % d'acheteurs</h2>
+  <div class="legend" id="pros-legend"></div>
+  <div class="chart" id="chart-pros"></div>
+  <div class="sub" id="pros-foot"></div>
+</section>
+
+<section class="card" aria-labelledby="t-vue">
+  <h2 id="t-vue">Les 7 paires d'un coup d'œil (% d'acheteurs)</h2>
+  <div class="sub">Clique sur une ligne pour l'afficher au-dessus. Particuliers : dernier relevé. Professionnels : dernière semaine CFTC.</div>
+  <div class="scroll"><table id="vue"></table></div>
+</section>
+
+<section class="card" aria-labelledby="t-src">
+  <h2 id="t-src">État des sources</h2>
+  <div class="sources" id="sources"></div>
+</section>
+
+<section class="card">
+  <details>
+    <summary>Comment lire cette page (et ses pièges)</summary>
+    <ul>
+      <li><b>% long</b> = part des positions qui gagnent si la paire monte. <b>% short</b> = 100 − % long. Pour USD/JPY, « long » veut dire « parie que le dollar monte face au yen ».</li>
+      <li><b>Particuliers</b> : moyenne simple des courtiers qui publient la position de leurs clients (Dukascopy, Myfxbook, IG selon ceux qui sont branchés). Chaque courtier ne voit que ses propres clients : c'est un échantillon, pas tout le marché. Si un courtier ne répond pas une heure, sa dernière valeur de moins de 3 h est reprise pour éviter des sauts artificiels.</li>
+      <li><b>La bande claire</b> autour de la courbe va du courtier le plus vendeur au plus acheteur. Elle n'apparaît qu'à partir de 3 courtiers : avec 2, ses bords donneraient la valeur exacte de chacun, or certains courtiers interdisent qu'on republie leurs chiffres. Bande étroite : les courtiers sont d'accord, la moyenne est fiable. Bande large : ils se contredisent, et une moyenne proche de 50 % veut alors dire « désaccord », pas « équilibre ».</li>
+      <li><b>Unité de temps</b> : en 4 h, jour ou semaine, chaque point est la <b>dernière</b> valeur de la période (comme la clôture d'une bougie). Les journées et semaines sont découpées en heure UTC.</li>
+      <li><b>Professionnels</b> : rapport « Traders in Financial Futures » de la CFTC, le régulateur américain. Il ne couvre que les contrats à terme de Chicago, pas tout le Forex. Les positions sont arrêtées le mardi et publiées le vendredi : elles ont 3 jours de retard. Il n'existe aucune source publique plus fréquente pour les professionnels.</li>
+      <li><b>Rang sur 1 an</b> (sous chaque catégorie CFTC) : 0 = la catégorie n'a jamais été aussi vendeuse depuis un an, 100 = jamais aussi acheteuse. « ⚠ extrême » (rang ≤ 10 ou ≥ 90) signale un marché encombré qui peut se retourner brutalement, mais ce n'est PAS un signal de moment : ça peut durer, et les données ont 3 jours de retard.</li>
+      <li><b>Banques (dealers)</b> : les grandes banques qui font l'intermédiaire. Leur position est surtout la contrepartie de leurs clients : si les institutions achètent l'euro, les banques le vendent. Ce n'est PAS « l'avis des banques ».</li>
+      <li><b>Institutions (gestionnaires d'actifs)</b> : fonds de pension, assureurs, fonds d'investissement classiques. Souvent des couvertures de long terme.</li>
+      <li><b>Fonds spéculatifs</b> : hedge funds et CTA, qui parient sur la direction. C'est la catégorie la plus suivie.</li>
+      <li><b>Petits porteurs</b> : positions trop petites pour être déclarées. Ce ne sont pas les particuliers du Forex au comptant (ceux-là sont dans le premier graphique).</li>
+      <li><b>USD/JPY, USD/CHF, USD/CAD</b> : la CFTC publie le contrat yen, franc ou dollar canadien contre le dollar. Être acheteur du contrat yen, c'est être vendeur de USD/JPY : la page inverse le chiffre. C'est un calcul exact, pas une estimation.</li>
+      <li><b>Piège principal</b> : on lit souvent les particuliers « à l'envers » (s'ils sont très majoritairement vendeurs, le prix a tendance à monter). C'est une tendance moyenne, pas une règle : ça peut rester extrême des semaines pendant que le prix continue. Ce n'est ni un signal d'entrée ni un conseil d'investissement.</li>
+    </ul>
+  </details>
+</section>
+</div>
+</div>
+
+<script>
+"use strict";
+// ---------------- CONFIGURATION ----------------
+const CONFIG = {
+  fichier: "data/positionnement.json",
+  rafraichir_ms: 10 * 60 * 1000,
+  timeframes: [["1h", 3600], ["4h", 14400], ["Jour", 86400], ["Semaine", 604800]],
+  periodes: [["1 sem.", 7], ["1 mois", 31], ["3 mois", 92], ["1 an", 366], ["Tout", 100000]],
+  categories: [
+    ["fonds", "Fonds spéculatifs", "hedge funds, CTA", "--s1"],
+    ["institutions", "Institutions", "gestionnaires d'actifs", "--s2"],
+    ["banques", "Banques (dealers)", "intermédiaires, contrepartie", "--s3"],
+    ["autres_pros", "Autres professionnels", "entreprises, trésoreries…", "--s4"],
+    ["petits_porteurs", "Petits porteurs", "positions non déclarées", "--s5"],
+  ],
+  retard_alerte_h: 3,
+  rang_semaines: 52,   // rang calcule sur 1 an de semaines CFTC
+  rang_extreme: 10,    // <= 10 ou >= 90 : position extreme (meme regle que le Carnet Forex)
+};
+const NOMS = {EURUSD:"EUR/USD",GBPUSD:"GBP/USD",USDJPY:"USD/JPY",USDCHF:"USD/CHF",USDCAD:"USD/CAD",AUDUSD:"AUD/USD",NZDUSD:"NZD/USD"};
+const etat = {paire: "EURUSD", tf: 3600, per: 31, data: null};
+
+// ---------------- OUTILS ----------------
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...enfants) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "style") e.style.cssText = v; else if (k === "text") e.textContent = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
+  }
+  for (const c of enfants) if (c != null) e.append(c);
+  return e;
+};
+const SVGNS = "http://www.w3.org/2000/svg";
+const s = (tag, attrs = {}) => { const e = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+const pct = (v, d = 1) => v == null ? "—" : v.toLocaleString("fr-FR", {minimumFractionDigits: d, maximumFractionDigits: d}) + " %";
+const css = (name) => getComputedStyle(document.querySelector(".viz-root")).getPropertyValue(name).trim();
+const fmtDate = (t, avecHeure) => new Date(t * 1000).toLocaleString("fr-FR", avecHeure
+  ? {weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}
+  : {day: "numeric", month: "short", year: "2-digit"});
+const isoVersT = (d) => Date.parse(d + "T00:00:00Z") / 1000;
+
+// Regroupe des points horaires par unite de temps : derniere valeur de chaque periode.
+function regrouper(t, v, extra, pas, mn, mx) {
+  const sortie = [];
+  for (let i = 0; i < t.length; i++) {
+    let debut;
+    if (pas === 604800) { // semaine du lundi 00h UTC
+      const d = new Date(t[i] * 1000); const j = (d.getUTCDay() + 6) % 7;
+      debut = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - j) / 1000;
+    } else debut = Math.floor(t[i] / pas) * pas;
+    const dernier = sortie[sortie.length - 1];
+    const pt = {t: debut, tReel: t[i], v: v[i], n: extra ? extra[i] : null,
+      lo: mn ? mn[i] : null, hi: mx ? mx[i] : null};
+    if (dernier && dernier.t === debut) sortie[sortie.length - 1] = pt; else sortie.push(pt);
+  }
+  return sortie;
+}
+
+// ---------------- GRAPHIQUE EN LIGNES (SVG, survol) ----------------
+function graphique(conteneur, series, opts) {
+  conteneur.textContent = "";
+  const tous = series.flatMap((x) => x.points);
+  if (!tous.length) { conteneur.append(el("div", {class: "empty", text: opts.vide || "Pas encore de données sur cette période."})); return; }
+  const W = Math.max(320, conteneur.clientWidth || 800), H = opts.hauteur || 280;
+  const m = {g: 40, d: opts.labelsFin ? 110 : 14, h: 10, b: 26};
+  let tmin = Math.min(...tous.map((p) => p.t)), tmax = Math.max(...tous.map((p) => p.t));
+  if (tmin === tmax) { tmin -= 3600; tmax += 3600; }
+  const x = (t) => m.g + (t - tmin) / (tmax - tmin) * (W - m.g - m.d);
+  const y = (v) => m.h + (100 - v) / 100 * (H - m.h - m.b);
+  const svg = s("svg", {viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": opts.titre || "graphique"});
+  for (const g of [0, 25, 50, 75, 100]) {
+    svg.append(s("line", {x1: m.g, x2: W - m.d, y1: y(g), y2: y(g), stroke: g === 50 ? css("--text-secondary") : css("--grid"), "stroke-width": g === 50 ? 1 : 1, "stroke-dasharray": g === 50 ? "4 4" : ""}));
+    const tx = s("text", {x: m.g - 6, y: y(g) + 4, "text-anchor": "end"}); tx.textContent = g + " %"; svg.append(tx);
+  }
+  const nTicks = Math.min(6, Math.max(2, Math.floor((W - m.g - m.d) / 120)));
+  const court = (tmax - tmin) < 3 * 86400;
+  for (let i = 0; i <= nTicks; i++) {
+    const t = tmin + (tmax - tmin) * i / nTicks;
+    const tx = s("text", {x: x(t), y: H - 6, "text-anchor": i === 0 ? "start" : i === nTicks ? "end" : "middle"});
+    tx.textContent = court ? new Date(t * 1000).toLocaleString("fr-FR", {weekday: "short", hour: "2-digit", minute: "2-digit"}) : fmtDate(t, false);
+    svg.append(tx);
+  }
+  for (const se of series) {
+    if (!se.bande) continue;
+    let morceau = [];
+    const fermer = () => {
+      const avec = morceau.filter((p) => p.lo != null && p.hi != null);
+      if (avec.length) {
+        const haut = avec.map((p) => x(p.t).toFixed(1) + " " + y(p.hi).toFixed(1));
+        const bas = avec.slice().reverse().map((p) => x(p.t).toFixed(1) + " " + y(p.lo).toFixed(1));
+        const largeur = avec.length === 1 ? 3 : 0; // un point isole : petit trait vertical
+        svg.append(s("path", {d: "M" + haut.join("L") + "L" + bas.join("L") + "Z", fill: se.couleur, "fill-opacity": 0.18, stroke: largeur ? se.couleur : "none", "stroke-opacity": 0.35, "stroke-width": largeur}));
+      }
+      morceau = [];
+    };
+    for (const p of se.points) {
+      const prec = morceau[morceau.length - 1];
+      if (prec && opts.trou && (p.t - prec.t) > opts.trou) fermer();
+      morceau.push(p);
+    }
+    fermer();
+  }
+  for (const se of series) {
+    if (!se.points.length) continue;
+    let d = "", prec = null;
+    for (const p of se.points) {
+      const coupe = prec && opts.trou && (p.t - prec.t) > opts.trou;
+      d += (prec && !coupe ? "L" : "M") + x(p.t).toFixed(1) + " " + y(p.v).toFixed(1);
+      prec = p;
+    }
+    svg.append(s("path", {d, fill: "none", stroke: se.couleur, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round"}));
+    if (se.points.length < 40) for (const p of se.points) svg.append(s("circle", {cx: x(p.t), cy: y(p.v), r: 3, fill: se.couleur, stroke: css("--surface-1"), "stroke-width": 2}));
+    if (opts.labelsFin) {
+      const der = se.points[se.points.length - 1];
+      se._fin = {x: x(der.t) + 6, y: y(der.v) + 4};
+    }
+  }
+  if (opts.labelsFin) { // etiquettes de fin, ecartees pour ne pas se chevaucher
+    const fins = series.filter((x) => x._fin).sort((a, b) => a._fin.y - b._fin.y);
+    for (let i = 1; i < fins.length; i++) if (fins[i]._fin.y - fins[i - 1]._fin.y < 13) fins[i]._fin.y = fins[i - 1]._fin.y + 13;
+    for (const se of fins) { const tx = s("text", {x: se._fin.x, y: se._fin.y}); tx.style.fill = css("--text-primary"); tx.textContent = se.court; svg.append(tx); }
+  }
+  // couche de survol
+  const curseur = s("line", {y1: m.h, y2: H - m.b, stroke: css("--text-secondary"), "stroke-width": 1, visibility: "hidden"});
+  svg.append(curseur);
+  const zone = s("rect", {x: m.g, y: 0, width: W - m.g - m.d, height: H, fill: "transparent"});
+  svg.append(zone);
+  const tip = el("div", {class: "tip"});
+  conteneur.append(svg, tip);
+  const montrer = (cx) => {
+    const r = svg.getBoundingClientRect(); const ech = W / r.width;
+    const t = tmin + ((cx - r.left) * ech - m.g) / (W - m.g - m.d) * (tmax - tmin);
+    let best = null;
+    for (const p of series[0].points.length ? series[0].points : tous) if (!best || Math.abs(p.t - t) < Math.abs(best.t - t)) best = p;
+    if (!best) return;
+    curseur.setAttribute("x1", x(best.t)); curseur.setAttribute("x2", x(best.t)); curseur.setAttribute("visibility", "visible");
+    tip.textContent = "";
+    tip.append(el("div", {text: opts.etiquetteTemps(best)}));
+    for (const se of series) {
+      const p = se.points.find((q) => q.t === best.t);
+      if (!p) continue;
+      const v = Math.round(p.v * 10) / 10;
+      tip.append(el("div", {}, el("span", {text: se.nom + " : "}), el("b", {text: pct(v) + " long"}), el("span", {text: " / " + pct(100 - v) + " short"})));
+      if (opts.detail) { const d = opts.detail(p); if (d) tip.append(el("div", {class: "sub", text: d})); }
+    }
+    tip.style.display = "block";
+    const px = (x(best.t) / ech), larg = tip.offsetWidth;
+    tip.style.left = Math.min(Math.max(0, px + 12), r.width - larg) + "px";
+    tip.style.top = "8px";
+  };
+  zone.addEventListener("pointermove", (e) => montrer(e.clientX));
+  zone.addEventListener("pointerdown", (e) => montrer(e.clientX));
+  zone.addEventListener("pointerleave", () => { tip.style.display = "none"; curseur.setAttribute("visibility", "hidden"); });
+}
+
+// Rang de la semaine n parmi les 52 dernieres (0 = plus vendeur, 100 = plus acheteur).
+function rangSurUnAn(serie, n) {
+  const fen = serie.slice(Math.max(0, n - CONFIG.rang_semaines + 1), n + 1).filter((v) => v != null);
+  const v = serie[n];
+  if (v == null || fen.length < 10) return null;
+  const bas = Math.min(...fen), haut = Math.max(...fen);
+  const rang = haut === bas ? 50 : Math.round(100 * (v - bas) / (haut - bas));
+  const etat = rang >= 100 - CONFIG.rang_extreme ? "extrême acheteur" : rang <= CONFIG.rang_extreme ? "extrême vendeur" : "";
+  return {rang, etat, semaines: fen.length};
+}
+
+// ---------------- RENDU ----------------
+function barre(long) {
+  const arrondi = Math.round(long * 10) / 10; // pour que long + short affichent bien 100 %
+  return el("div", {class: "split", role: "img", "aria-label": pct(arrondi) + " acheteurs, " + pct(100 - arrondi) + " vendeurs"},
+    el("span", {class: "l", style: `width:${long}%`}), el("span", {class: "s", style: `width:${100 - long}%`}));
+}
+
+function rendreRetail() {
+  const r = etat.data.retail[etat.paire];
+  const nom = NOMS[etat.paire];
+  $("retail-sub").textContent = `${nom} : part des clients des courtiers qui sont acheteurs. Unité de temps : ${CONFIG.timeframes.find((x) => x[1] === etat.tf)[0]}.`;
+  const head = $("retail-head"); head.textContent = "";
+  if (!r || !r.t.length) { head.append(el("div", {class: "empty", text: "Aucun relevé pour l'instant."})); $("chart-retail").textContent = ""; return; }
+  const i = r.t.length - 1, exact = r.long[i], long = Math.round(exact);
+  head.append(
+    el("div", {}, el("div", {class: "big", text: pct(long, 0)}), el("small", {text: "acheteurs (long)"})),
+    el("div", {}, el("div", {class: "big", text: pct(100 - long, 0)}), el("small", {text: "vendeurs (short)"})),
+    barre(exact));
+  const tmin = Date.now() / 1000 - etat.per * 86400;
+  const pts = regrouper(r.t, r.long, r.n, etat.tf, r.min, r.max).filter((p) => p.tReel >= tmin);
+  graphique($("chart-retail"), [{nom: "Particuliers", court: "Particuliers", couleur: css("--long"), bande: true, points: pts}], {
+    titre: "% d'acheteurs particuliers sur " + nom, trou: etat.tf * 3,
+    etiquetteTemps: (p) => (etat.tf >= 86400 ? "Période du " + fmtDate(p.t, false) + ", dernière valeur le " : "") + fmtDate(p.tReel, true),
+    detail: (p) => !p.n ? "" : p.n > 1 && p.lo != null
+      ? `moyenne de ${p.n} courtiers, qui vont de ${pct(p.lo, 0)} à ${pct(p.hi, 0)} (écart ${Math.round(p.hi - p.lo)} pts)`
+      : p.n > 1 ? `moyenne de ${p.n} courtiers (écart affiché à partir de ${etat.data.bande_min_courtiers || 3} courtiers)`
+      : "1 seul courtier : pas d'écart mesurable",
+  });
+  $("retail-foot").textContent = `Dernier relevé : ${fmtDate(r.t[i], true)} (heure de ton appareil), moyenne de ${r.n[i]} courtier${r.n[i] > 1 ? "s" : ""}${r.reprises[i] ? ` dont ${r.reprises[i]} repris de l'heure précédente` : ""}. Les valeurs de chaque courtier ne sont pas publiées : seule la moyenne l'est.`;
+}
+
+function rendrePros() {
+  const b = etat.data.institutions[etat.paire];
+  const nom = NOMS[etat.paire];
+  const n = b.dates.length - 1;
+  $("pros-sub").textContent = `${nom}, positions au mardi ${new Date(b.dates[n] + "T00:00:00Z").toLocaleDateString("fr-FR", {day: "numeric", month: "long", year: "numeric"})} (publiées le vendredi suivant).` +
+    (b.inverse ? ` Contrat CFTC inverse de la paire : chiffres retournés pour parler de ${nom}.` : "") +
+    (etat.tf < 604800 ? " La CFTC ne publie qu'une fois par semaine : ce bloc ne change pas avec l'unité de temps." : "");
+  const box = $("pros-cats"); box.textContent = "";
+  for (const [id, nomCat, desc] of CONFIG.categories) {
+    const c = b.categories[id], v = c.pct_long[n], av = c.pct_long[n - 1];
+    const rg = rangSurUnAn(c.pct_long, n);
+    const total = c.long[n] + c.short[n];
+    const diff = v != null && av != null ? v - av : null;
+    box.append(el("div", {class: "cat"},
+      el("div", {class: "n"}, el("span", {text: nomCat}), el("small", {text: desc + " · " + total.toLocaleString("fr-FR") + " contrats"})),
+      v == null ? el("div", {class: "sub", text: "aucune position déclarée"}) : barre(v),
+      el("div", {class: "v"}, el("div", {text: pct(v, 0) + " long"}),
+        diff == null ? null : el("small", {class: diff > 0 ? "chg-up" : diff < 0 ? "chg-down" : "", text: (diff > 0 ? "+" : "") + diff.toLocaleString("fr-FR", {maximumFractionDigits: 1}) + " pt sur la semaine"}),
+        rg == null ? null : el("small", {class: "rang" + (rg.etat ? " ext" : ""),
+          title: `0 = le plus vendeur des ${rg.semaines} dernières semaines, 100 = le plus acheteur`,
+          text: (rg.etat ? "⚠ " : "") + `rang ${rg.rang}/100 sur 1 an` + (rg.etat ? ` : ${rg.etat}` : "")}))));
+  }
+  const tmin = Date.now() / 1000 - etat.per * 86400;
+  const series = CONFIG.categories.map(([id, nomCat, , coul]) => ({
+    nom: nomCat, court: nomCat.split(" (")[0], couleur: css(coul),
+    points: b.dates.map((d, i) => ({t: isoVersT(d), v: b.categories[id].pct_long[i]})).filter((p) => p.v != null && p.t >= tmin - 7 * 86400),
+  }));
+  const leg = $("pros-legend"); leg.textContent = "";
+  for (const [, nomCat, , coul] of CONFIG.categories) leg.append(el("span", {}, el("i", {style: `background:var(${coul})`}), nomCat));
+  leg.append(el("span", {}, el("i", {style: "background:var(--mid);border:1px solid var(--line)"}), "ligne des 50 %"));
+  graphique($("chart-pros"), series, {
+    titre: "% d'acheteurs par catégorie CFTC sur " + nom, labelsFin: true, hauteur: 300,
+    etiquetteTemps: (p) => "Semaine du mardi " + fmtDate(p.t, false),
+    vide: "Pas de semaine CFTC sur cette période : choisis une période plus longue.",
+  });
+  $("pros-foot").textContent = "Source : CFTC, rapport « Traders in Financial Futures », contrats à terme seuls.";
+}
+
+function rendreVue() {
+  const t = $("vue"); t.textContent = "";
+  const cols = [["retail", "Particuliers"], ["fonds", "Fonds spéc."], ["institutions", "Institutions"], ["banques", "Banques"], ["petits_porteurs", "Petits porteurs"]];
+  t.append(el("thead", {}, el("tr", {}, el("th", {text: "Paire"}), ...cols.map(([, n]) => el("th", {text: n})))));
+  const tb = el("tbody");
+  for (const p of etat.data.paires) {
+    const r = etat.data.retail[p], b = etat.data.institutions[p];
+    const vals = {retail: r && r.long.length ? r.long[r.long.length - 1] : null};
+    for (const [id] of cols.slice(1)) vals[id] = b.categories[id].pct_long[b.dates.length - 1];
+    const tr = el("tr", {class: p === etat.paire ? "sel" : "", tabindex: "0", onclick: () => choisir("paire", p),
+      onkeydown: (e) => { if (e.key === "Enter") choisir("paire", p); }}, el("td", {text: NOMS[p]}));
+    for (const [id] of cols) {
+      const v = vals[id];
+      tr.append(el("td", {}, el("span", {text: pct(v, 0)}), v == null ? null : el("span", {class: "mini", "aria-hidden": "true"},
+        el("span", {style: `width:${v}%;background:var(--long)`}), el("span", {style: `width:${100 - v}%;background:var(--short)`}))));
+    }
+    tb.append(tr);
+  }
+  t.append(tb);
+}
+
+function rendreSources() {
+  const box = $("sources"); box.textContent = "";
+  const al = $("alerte"); al.textContent = "";
+  const gen = Date.parse(etat.data.genere_utc);
+  const ageH = (Date.now() - gen) / 3.6e6;
+  $("maj").textContent = `Données mises à jour le ${new Date(gen).toLocaleString("fr-FR", {weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit"})} (heure de ton appareil). Relevé automatique toutes les heures.`;
+  if (ageH > CONFIG.retard_alerte_h) al.append(el("div", {class: "note warn", text: `Attention : dernière mise à jour il y a ${Math.round(ageH)} h. Le relevé automatique est peut-être en panne (voir « État des sources »).`}));
+  for (const [k, e] of Object.entries(etat.data.etat_sources)) {
+    const ok = e.statut === "ok";
+    box.append(el("div", {},
+      el("b", {text: e.nom || k}), el("br"),
+      el("span", {class: ok ? "ok" : "ko", text: ok ? "✔ fonctionne" : e.statut === "non configure" ? "○ pas encore branché (compte à créer)" : "✖ en erreur"}),
+      e.dernier_succes ? el("div", {class: "sub", text: "Dernier succès : " + new Date(e.dernier_succes).toLocaleString("fr-FR")}) : null,
+      !ok && e.derniere_erreur ? el("div", {class: "sub", text: e.derniere_erreur}) : null));
+  }
+}
+
+function rendre() {
+  if (!etat.data) return;
+  for (const b of document.querySelectorAll("[data-k]")) b.setAttribute("aria-pressed", String(etat[b.dataset.k] == b.dataset.v));
+  rendreSources(); rendreRetail(); rendrePros(); rendreVue();
+}
+
+function choisir(k, v) { etat[k] = v; try { localStorage.setItem("pos-" + k, String(v)); } catch (e) {} rendre(); }
+
+function boutons(id, k, liste) {
+  const box = $(id);
+  for (const [lib, v] of liste) box.append(el("button", {type: "button", "data-k": k, "data-v": String(v), "aria-pressed": "false", text: lib, onclick: () => choisir(k, v)}));
+}
+
+async function charger() {
+  try {
+    const rep = await fetch(CONFIG.fichier + "?t=" + Date.now(), {cache: "no-store"});
+    if (!rep.ok) throw new Error("HTTP " + rep.status);
+    etat.data = await rep.json();
+    rendre();
+  } catch (e) {
+    $("alerte").textContent = "";
+    $("alerte").append(el("div", {class: "note err", text: "Impossible de lire les données (" + e.message + "). Réessaie dans quelques minutes."}));
+  }
+}
+
+// ---------------- DEMARRAGE ----------------
+boutons("seg-paire", "paire", Object.entries(NOMS).map(([k, v]) => [v, k]));
+boutons("seg-tf", "tf", CONFIG.timeframes);
+boutons("seg-per", "per", CONFIG.periodes);
+try {
+  for (const k of ["paire", "tf", "per"]) { const v = localStorage.getItem("pos-" + k); if (v) etat[k] = k === "paire" ? v : Number(v); }
+} catch (e) {}
+const theme = (() => { try { return localStorage.getItem("pos-theme"); } catch (e) { return null; } })();
+if (theme === "dark") document.documentElement.dataset.theme = "dark";
+const majBoutonTheme = () => { $("theme").textContent = document.documentElement.dataset.theme === "dark" ? "Mode jour" : "Mode nuit"; };
+majBoutonTheme();
+$("theme").addEventListener("click", () => {
+  const d = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = d; try { localStorage.setItem("pos-theme", d); } catch (e) {}
+  majBoutonTheme(); rendre();
+});
+let attente; window.addEventListener("resize", () => { clearTimeout(attente); attente = setTimeout(rendre, 150); });
+charger();
+setInterval(charger, CONFIG.rafraichir_ms);
+</script>
+</body>
+</html>

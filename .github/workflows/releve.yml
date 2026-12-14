@@ -1,0 +1,99 @@
+# Releve automatique du positionnement, sur les serveurs de GitHub (ton PC n'est pas utilise).
+# Tourne a h+07 et h+37 : si GitHub saute ou retarde un passage (ca arrive), l'autre
+# rattrape la meme heure.
+#
+# Donnees publiques (data/) : seulement les moyennes des courtiers, enregistrees dans le depot.
+# Donnees privees (prive/)  : les valeurs de chaque courtier. Elles ne sont JAMAIS commitees :
+#   elles passent d'un releve au suivant dans le cache de GitHub, chiffrees avec le secret
+#   CLE_PRIVE (un fork ne peut pas lire les secrets, donc ne peut pas les dechiffrer).
+name: Releve horaire
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: releve
+  cancel-in-progress: false
+
+jobs:
+  releve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Recuperer le stockage prive (chiffre)
+        uses: actions/cache/restore@v4
+        with:
+          path: cache_prive
+          key: bruts-${{ github.run_id }}
+          restore-keys: bruts-
+
+      - name: Dechiffrer le stockage prive
+        env:
+          CLE_PRIVE: ${{ secrets.CLE_PRIVE }}
+        run: |
+          mkdir -p prive
+          if [ -z "$CLE_PRIVE" ]; then echo "ERREUR : secret CLE_PRIVE absent"; exit 1; fi
+          if [ -f cache_prive/releves.enc ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:CLE_PRIVE \
+              -in cache_prive/releves.enc -out prive/releves_bruts.csv
+            echo "Stockage prive recupere ($(wc -l < prive/releves_bruts.csv) lignes)"
+          else
+            echo "Pas de stockage prive (premier passage ou cache efface) : on repart de zero"
+          fi
+
+      - name: Relever les courtiers et la CFTC
+        env:
+          MYFXBOOK_EMAIL: ${{ secrets.MYFXBOOK_EMAIL }}
+          MYFXBOOK_PASSWORD: ${{ secrets.MYFXBOOK_PASSWORD }}
+          IG_API_KEY: ${{ secrets.IG_API_KEY }}
+          IG_USERNAME: ${{ secrets.IG_USERNAME }}
+          IG_PASSWORD: ${{ secrets.IG_PASSWORD }}
+          IG_DEMO: ${{ secrets.IG_DEMO }}
+        run: python -I collecteur.py
+
+      - name: Chiffrer le stockage prive
+        if: always()
+        env:
+          CLE_PRIVE: ${{ secrets.CLE_PRIVE }}
+        run: |
+          mkdir -p cache_prive
+          if [ -f prive/releves_bruts.csv ]; then
+            openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -pass env:CLE_PRIVE \
+              -in prive/releves_bruts.csv -out cache_prive/releves.enc
+          fi
+
+      - name: Sauvegarder le stockage prive
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: cache_prive
+          key: bruts-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # Meme si un courtier a echoue, on enregistre : la page affiche alors l'erreur.
+      - name: Enregistrer les moyennes (publiques)
+        if: always()
+        run: |
+          git config user.name "releve-auto"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then
+            echo "Rien de nouveau a enregistrer"
+          else
+            git commit -m "Releve $(date -u +%Y-%m-%dT%H:%MZ)"
+            for essai in 1 2 3; do
+              git pull --rebase && git push && break
+              echo "Envoi refuse (essai $essai), nouvel essai dans 10 s"
+              sleep 10
+            done
+          fi
