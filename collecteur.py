@@ -50,6 +50,11 @@ DOSSIER = os.path.dirname(os.path.abspath(__file__))
 
 CONFIG = {
     "paires": ["EURUSD", "GBPUSD", "USDJPY", "USDCHF", "USDCAD", "AUDUSD", "NZDUSD"],
+    # Particuliers seulement (pas de contrat CFTC direct) : les 21 paires sans dollar, l'or et l'argent.
+    # La page index.html garde ses 7 paires ; celles-ci sont lues par JOEL ("retail_autres").
+    "paires_sup": ["EURGBP", "EURAUD", "EURNZD", "EURCAD", "EURCHF", "EURJPY", "GBPAUD", "GBPNZD",
+                   "GBPCAD", "GBPCHF", "GBPJPY", "AUDNZD", "AUDCAD", "AUDCHF", "AUDJPY", "NZDCAD",
+                   "NZDCHF", "NZDJPY", "CADCHF", "CADJPY", "CHFJPY", "XAUUSD", "XAGUSD"],
     "fichier_releves": os.path.join(DOSSIER, "prive", "releves_bruts.csv"),
     "fichier_moyennes": os.path.join(DOSSIER, "data", "retail_moyennes.csv"),
     "bande_min_courtiers": 3,      # en dessous, min/max reveleraient chaque courtier
@@ -100,6 +105,9 @@ CONFIG = {
         "petits_porteurs": ("nonrept_positions_long_all", "nonrept_positions_short_all"),
     },
 }
+
+# Toutes les paires relevees chez les particuliers.
+TOUTES = CONFIG["paires"] + CONFIG["paires_sup"]
 
 ENTETE_CSV = ["heure_utc", "source", "paire", "pct_long", "rattrapage", "releve_utc"]
 
@@ -171,7 +179,7 @@ def verifier_pct(source, paire, pct):
 # ---------------- LOGIQUE : sources retail ----------------
 def source_dukascopy():
     """Renvoie {paire: pct_long} pour maintenant, et {decalage_h: {paire: pct}} pour le rattrapage."""
-    codes = [p[:3] + "-" + p[3:] for p in CONFIG["paires"]]
+    codes = [p[:3] + "-" + p[3:] for p in TOUTES]
     texte = requete(CONFIG["dukascopy_url"], "POST", {"instrumentCodes": codes},
                     {"Origin": CONFIG["dukascopy_origine"],
                      "Referer": CONFIG["dukascopy_origine"] + "/"})
@@ -203,7 +211,7 @@ def source_myfxbook():
             raise RuntimeError("Myfxbook : %s" % rep.get("message"))
         resultat = {}
         for s in rep.get("symbols", []):
-            if s.get("name") in CONFIG["paires"]:
+            if s.get("name") in TOUTES:
                 resultat[s["name"]] = verifier_pct("myfxbook", s["name"], s["longPercentage"])
         return resultat
     finally:
@@ -304,7 +312,7 @@ def collecter_retail(etat):
                     # a jour (vendredi soir le week-end), pas de maintenant : dates fausses.
                     log.info("dukascopy : marche ferme -> pas de rattrapage (dates non fiables)")
                     passe = {}
-            manquantes = [p for p in CONFIG["paires"] if p not in resultat]
+            manquantes = [p for p in TOUTES if p not in resultat]
             n = ajouter(releves, heure, nom, resultat, False, releve_utc)
             for heures, valeurs in passe.items():
                 h = heure_ronde(t - timedelta(hours=heures))
@@ -327,7 +335,7 @@ def collecter_retail(etat):
 def moyennes_horaires(releves):
     """Moyenne simple des courtiers pour chaque heure et chaque paire, avec reprise <= 3 h.
     Renvoie {(heure, paire): {"moyenne", "n", "reprises", "min", "max"}} (bruts PRIVES)."""
-    par_paire = {p: {} for p in CONFIG["paires"]}
+    par_paire = {p: {} for p in TOUTES}
     for (heure, source, paire), l in releves.items():
         if paire in par_paire:
             par_paire[paire].setdefault(heure, {})[source] = float(l["pct_long"])
@@ -408,11 +416,11 @@ def ecrire_moyennes(moyennes):
     os.replace(tmp, CONFIG["fichier_moyennes"])
 
 
-def series_page(moyennes):
-    """Series lues par la page, a partir des moyennes publiques uniquement."""
+def series_page(moyennes, paires):
+    """Series des paires demandees, a partir des moyennes publiques uniquement."""
     limite = maintenant() - timedelta(days=CONFIG["historique_page_jours"])
     sortie = {p: {"t": [], "long": [], "n": [], "reprises": [], "min": [], "max": []}
-              for p in CONFIG["paires"]}
+              for p in paires}
     for (heure, paire) in sorted(moyennes):
         if paire not in sortie:
             continue
@@ -504,7 +512,7 @@ def lire_etat():
     return {}
 
 
-def ecrire_page(retail, institutions, etat):
+def ecrire_page(retail, retail_autres, institutions, etat):
     for nom, libelle in CONFIG["noms_sources"].items():
         etat.setdefault(nom, {})["nom"] = libelle
     etat["cftc"] = {"nom": "CFTC (Traders in Financial Futures)", "statut": "ok",
@@ -514,7 +522,7 @@ def ecrire_page(retail, institutions, etat):
     sortie = {"genere_utc": maintenant().strftime("%Y-%m-%dT%H:%M:%SZ"),
               "bande_min_courtiers": CONFIG["bande_min_courtiers"],
               "paires": CONFIG["paires"], "etat_sources": etat,
-              "retail": retail, "institutions": institutions["paires"]}
+              "retail": retail, "retail_autres": retail_autres, "institutions": institutions["paires"]}
     tmp = CONFIG["fichier_page"] + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(sortie, fh, ensure_ascii=True, separators=(",", ":"))
@@ -550,7 +558,7 @@ if __name__ == "__main__":
     k = fusionner_moyennes(moyennes, moyennes_horaires(releves))
     ecrire_moyennes(moyennes)
     log.info("Moyennes publiques : %d heures x paires (%d mise(s) a jour)", len(moyennes), k)
-    ecrire_page(series_page(moyennes), institutions, etat)
+    ecrire_page(series_page(moyennes, CONFIG["paires"]), series_page(moyennes, CONFIG["paires_sup"]), institutions, etat)
     if reussites == 0:
         log.error("AUCUN courtier n'a repondu : rien de neuf pour les particuliers cette heure-ci")
         code_sortie = 1
