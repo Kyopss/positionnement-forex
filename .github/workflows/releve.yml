@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write   # identite signee par GitHub, pour envoyer la copie privee sans mot de passe
 
 concurrency:
   group: releve
@@ -97,3 +98,10 @@ jobs:
               sleep 10
             done
           fi
+
+      # Copie des memes moyennes vers le site prive. En dernier : un envoi rate n'empeche jamais l'enregistrement.
+      - name: Envoyer la copie privee
+        if: always() && vars.URL_RECEPTION != '' && github.ref == 'refs/heads/main'
+        env:
+          URL_RECEPTION: ${{ vars.URL_RECEPTION }}
+        run: python -I envoyer_copie.py
